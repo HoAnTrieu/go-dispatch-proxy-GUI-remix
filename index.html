@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline';">
   <title>Go Dispatch Proxy GUI</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -9,46 +10,137 @@
   <div id="app">
     <div class="header">
       <h1>Go Dispatch Proxy</h1>
-      <div id="status-badge" class="status-badge stopped">
-        <span class="status-dot"></span>
-        <span id="status-text">Stopped</span>
+      <div class="header-right">
+        <button class="theme-btn" @click="toggleTheme" :title="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'">
+          <span v-if="theme === 'dark'">&#9728;&#65039;</span>
+          <span v-else>&#9790;&#65039;</span>
+        </button>
+        <div :class="['status-badge', isRunning ? 'running' : 'stopped']">
+          <span class="status-dot"></span>
+          <span>{{ isRunning ? 'Running' : 'Stopped' }}</span>
+        </div>
       </div>
     </div>
 
+    <!-- Update Banner -->
+    <div v-if="updateState === 'available'" class="update-banner">
+      <span>Update v{{ updateVersion }} available</span>
+      <button class="update-btn" @click="downloadUpdate">Download</button>
+    </div>
+    <div v-if="updateState === 'downloading'" class="update-banner downloading">
+      <span>Downloading update... {{ updatePercent }}%</span>
+      <div class="update-progress"><div class="update-progress-bar" :style="{ width: updatePercent + '%' }"></div></div>
+    </div>
+    <div v-if="updateState === 'ready'" class="update-banner ready">
+      <span>Update ready!</span>
+      <button class="update-btn" @click="installUpdate">Restart &amp; Install</button>
+    </div>
+
+    <!-- Orphan Proxy Warning -->
+    <div v-if="orphanFound" class="orphan-banner">
+      <span>&#9888; Found {{ orphanCount }} proxy process(es) from a previous session</span>
+      <button class="orphan-btn" @click="killOrphans">Kill &amp; Clean</button>
+    </div>
+
+    <!-- Profile Bar -->
+    <div class="profile-bar">
+      <div class="profile-row">
+        <select v-model="currentProfileId" @change="loadProfile()" class="profile-select">
+          <option value="">-- No profile --</option>
+          <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+        <button class="profile-btn" @click="toggleProfileSave" :title="showProfileSave ? 'Cancel' : 'Save current settings as profile'">
+          {{ showProfileSave ? 'Cancel' : '&#128190; Save' }}
+        </button>
+        <button v-if="currentProfileId" class="profile-btn danger" @click="deleteProfile" title="Delete this profile">
+          &#128465; Delete
+        </button>
+      </div>
+      <div v-if="showProfileSave" class="profile-save-row">
+        <input v-model="profileNameInput" class="text-input profile-name-input"
+               placeholder="Profile name..." @keyup.enter="saveProfile">
+        <button class="profile-btn save" @click="saveProfile">Save</button>
+      </div>
+    </div>
+
+    <!-- Mode -->
     <div class="card">
       <div class="card-header">
         <span class="card-title">Mode</span>
       </div>
       <div class="mode-selector">
-        <button id="mode-direct" class="mode-btn active" onclick="setMode('direct')">Direct Connection</button>
-        <button id="mode-tunnel" class="mode-btn" onclick="setMode('tunnel')">SSH Tunnel</button>
+        <button :class="['mode-btn', mode === 'direct' ? 'active' : '']"
+                @click="setMode('direct')" :disabled="isRunning">Direct Connection</button>
+        <button :class="['mode-btn', mode === 'tunnel' ? 'active' : '']"
+                @click="setMode('tunnel')" :disabled="isRunning">SSH Tunnel</button>
       </div>
     </div>
 
-    <div id="direct-section" class="card">
+    <!-- Direct: Network Interfaces -->
+    <div v-if="mode === 'direct'" class="card">
       <div class="card-header">
         <span class="card-title">Network Interfaces</span>
-        <button class="refresh-btn" onclick="listInterfaces()">↻ Refresh</button>
+        <div class="card-header-actions">
+          <button class="speed-test-btn" @click="runAutoRatio"
+                  :disabled="speedTesting || selectedCount === 0"
+                  :title="speedTesting ? speedTestStatus : 'Speed test all selected interfaces and auto-set ratios'">
+            {{ speedTesting ? speedTestStatus : '&#9889; Auto Ratio' }}
+          </button>
+          <button class="refresh-btn" @click="listInterfaces" :disabled="isRunning">&#8635; Refresh</button>
+        </div>
       </div>
-      <div id="network-list" class="network-list">
+      <div class="network-list">
         <div class="heading-row">
           <span>Network</span>
           <span style="text-align: right;">Ratio</span>
         </div>
-        <div id="networks-container"></div>
+        <div v-if="addresses.length === 0" class="empty-state">
+          No network interfaces found. Click Refresh.
+        </div>
+        <div v-for="addr in addresses" :key="addr.name"
+             :class="['network-item', addr.isOn ? 'active' : '', getHealthStatus(addr.name) === 'down' ? 'health-down' : '']">
+          <div class="network-info">
+            <input type="checkbox" class="network-checkbox"
+                   :checked="addr.isOn" @change="toggleAddress(addr.name)" :disabled="isRunning">
+            <div class="network-details">
+              <div class="network-name-row">
+                <span class="network-name">{{ addr.name }}</span>
+                <span :class="['health-dot', 'health-' + getHealthStatus(addr.name)]"
+                      :title="getHealthStatus(addr.name)"></span>
+                <span v-if="getLatency(addr.name)" class="latency-badge"
+                      :title="'Latency to 8.8.8.8'">{{ getLatency(addr.name) }}ms</span>
+              </div>
+              <div class="network-meta">
+                <span class="network-ip">{{ addr.ip }}</span>
+                <span v-if="getBandwidth(addr.name)" class="bandwidth-info">
+                  <span class="bw-down" title="Download">&#8595; {{ getBandwidth(addr.name).download }}</span>
+                  <span class="bw-up" title="Upload">&#8593; {{ getBandwidth(addr.name).upload }}</span>
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="ratio-control">
+            <input type="number" class="ratio-input"
+                   :value="addr.ratio" min="1" max="10"
+                   @change="updateRatio(addr.name, $event.target.value)" :disabled="isRunning">
+          </div>
+        </div>
       </div>
     </div>
 
-    <div id="tunnel-section" class="card" style="display: none;">
+    <!-- Tunnel -->
+    <div v-if="mode === 'tunnel'" class="card">
       <div class="card-header">
         <span class="card-title">SSH Tunnels</span>
       </div>
-      <div class="tunnel-input">
-        <input type="text" id="tunnel-input" class="text-input" placeholder="127.0.0.1:7777@1 127.0.0.1:7778@3">
+      <div class="tunnel-input-section">
+        <input type="text" class="text-input" v-model="tunnelInput"
+               placeholder="127.0.0.1:7777@1 127.0.0.1:7778@3" :disabled="isRunning">
         <p class="hint">Format: address:port@ratio (e.g., 127.0.0.1:7777@1)</p>
       </div>
     </div>
 
+    <!-- Proxy Settings -->
     <div class="card">
       <div class="card-header">
         <span class="card-title">Proxy Settings</span>
@@ -56,35 +148,105 @@
       <div class="proxy-settings">
         <div class="setting-row">
           <label>Listen Host</label>
-          <input type="text" id="listen-host" class="text-input" value="127.0.0.1">
+          <input type="text" class="text-input" v-model="listenHost" :disabled="isRunning">
         </div>
         <div class="setting-row">
           <label>Listen Port</label>
-          <input type="number" id="listen-port" class="text-input port-input" value="8081">
+          <input type="number" class="text-input port-input" v-model="listenPort" :disabled="isRunning">
         </div>
       </div>
     </div>
 
-    <div class="controls">
-      <button id="start-btn" class="action-btn run" onclick="startProxy()">▶ Start Proxy</button>
-      <button id="stop-btn" class="action-btn stop" onclick="stopProxy()" style="display: none;">■ Stop Proxy</button>
-      <div class="checkbox-row">
-        <label class="autostart">
-          <input type="checkbox" id="autostart" onchange="saveSettings()">
-          Launch automatically at startup
+    <!-- Advanced Settings -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Advanced</span>
+      </div>
+      <div class="advanced-settings">
+        <label class="setting-toggle">
+          <input type="checkbox" v-model="autoReconnect" @change="onAutoReconnectChange">
+          <span class="toggle-text">Auto-reconnect on crash</span>
+          <span class="toggle-hint">Automatically restart proxy if it exits unexpectedly</span>
         </label>
-        <label class="autostart">
-          <input type="checkbox" id="minimize-to-tray" onclick="onMinimizeToTrayChange()">
-          Minimize to system tray
+        <label class="setting-toggle">
+          <input type="checkbox" v-model="startWithWindows" @change="onStartWithWindowsChange">
+          <span class="toggle-text">Start with Windows</span>
+          <span class="toggle-hint">Launch app automatically when Windows starts</span>
+        </label>
+        <label class="setting-toggle">
+          <input type="checkbox" v-model="systemProxy" @change="onSystemProxyChange">
+          <span class="toggle-text">Set as system proxy</span>
+          <span class="toggle-hint">Auto-configure Windows SOCKS5 proxy when started</span>
+        </label>
+        <label class="setting-toggle">
+          <input type="checkbox" v-model="killSwitch" @change="onKillSwitchChange">
+          <span class="toggle-text">Kill switch</span>
+          <span class="toggle-hint">Block internet if proxy crashes (keeps system proxy pointing to dead address)</span>
         </label>
       </div>
     </div>
 
+    <!-- Controls -->
+    <div class="controls">
+      <button v-if="!isRunning" class="action-btn run" @click="startProxy">&#9654; Start Proxy</button>
+      <button v-else class="action-btn stop" @click="stopProxy">&#9632; Stop Proxy</button>
+      <div class="checkbox-row">
+        <label class="autostart">
+          <input type="checkbox" v-model="autostart" @change="saveSettings">
+          Auto-start proxy on launch
+        </label>
+        <label class="autostart">
+          <input type="checkbox" v-model="minimizeToTray" @change="onMinimizeToTrayChange">
+          Minimize to tray
+        </label>
+      </div>
+    </div>
+
+    <!-- Stats Bar -->
+    <div v-if="isRunning" class="stats-bar">
+      <div class="stat-item">
+        <span class="stat-label">Uptime</span>
+        <span class="stat-value">{{ uptimeDisplay }}</span>
+      </div>
+      <div class="stat-divider"></div>
+      <div class="stat-item">
+        <span class="stat-label">Connections</span>
+        <span class="stat-value">{{ connectionCount }}</span>
+      </div>
+    </div>
+
+    <!-- Logs -->
     <div class="logs-container">
-      <div class="logs-header">Logs</div>
-<div id="logs" class="logs"></div>
+      <div class="logs-header">
+        <div class="logs-title-row">
+          <span>Logs</span>
+          <div class="logs-actions">
+            <div class="log-filters">
+              <button :class="['filter-btn', logFilter === 'all' ? 'active' : '']" @click="setLogFilter('all')">All</button>
+              <button :class="['filter-btn', logFilter === 'info' ? 'active' : '']" @click="setLogFilter('info')">Info</button>
+              <button :class="['filter-btn', logFilter === 'error' ? 'active' : '']" @click="setLogFilter('error')">Errors</button>
+            </div>
+            <button class="log-action-btn" @click="exportLogs" title="Export logs">&#128190;</button>
+            <button class="log-action-btn" @click="clearLogs" title="Clear logs">&#128465;</button>
+          </div>
+        </div>
+      </div>
+      <div ref="logsEl" class="logs">
+        <div v-for="entry in filteredLogs" :key="entry.id"
+             :class="['log-entry', entry.type]">
+          <span class="log-time">{{ entry.time }}</span> {{ entry.text }}
+        </div>
+        <div v-if="filteredLogs.length === 0" class="empty-state" style="padding: 20px;">
+          No logs yet.
+        </div>
+      </div>
+    </div>
+
+    <!-- Version Footer -->
+    <div v-if="appVersion" class="version-footer">Go Dispatch Proxy v{{ appVersion }}</div>
   </div>
 
+  <script src="./vue.global.prod.js"></script>
   <script src="./renderer.js"></script>
 </body>
 </html>

@@ -1,3 +1,13 @@
 node_modules
 go-dispatch-proxy.exe
 GoDispatchProxyGUI-win32-x64
+/dist/
+*.log
+test-report*.md
+test-screenshots*/
+test-state*.json
+.env*
+*.pfx
+*.pem
+.superpowers/
+docs/superpowers/

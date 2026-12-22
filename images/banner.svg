@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="208" viewBox="0 0 960 208" role="img" aria-label="Go Dispatch Proxy — SOCKS5 for Windows">
+  <rect width="960" height="208" rx="18" fill="#0f172a"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="42" y="57" font-size="16" fill="#67e8f9" letter-spacing="4">WINDOWS  /  X64</text>
+    <text x="40" y="120" font-weight="bold" font-size="52" fill="#f1f5f9">Go Dispatch Proxy</text>
+    <text x="43" y="164" font-size="22" fill="#94a3b8">SOCKS5  ·  127.0.0.1:8080</text>
+  </g>
+  <g fill="none" stroke-width="5" stroke-linecap="round">
+    <path d="M578 104H664C739 104 714 40 779 40H891" stroke="#22d3ee"/>
+    <path d="M664 104H891" stroke="#60a5fa"/>
+    <path d="M664 104C739 104 714 168 779 168H891" stroke="#34d399"/>
+  </g>
+  <circle cx="664" cy="104" r="13" fill="#f8fafc"/>
+  <circle cx="891" cy="40" r="10" fill="#22d3ee"/><circle cx="891" cy="104" r="10" fill="#60a5fa"/><circle cx="891" cy="168" r="10" fill="#34d399"/>
+</svg>

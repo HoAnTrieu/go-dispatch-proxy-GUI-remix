@@ -1,26 +1,94 @@
 {
   "name": "go-dispatch-proxy-gui",
-  "version": "1.0.0",
-  "description": "A simple GUI for Go Dispatch Proxy",
+  "version": "2.0.0",
+  "description": "GUI for Go Dispatch Proxy — load-balance internet traffic across multiple network interfaces",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "build": "electron-builder --win",
+    "build:portable": "electron-builder --win portable",
+    "build:nsis": "electron-builder --win nsis",
+    "pack": "electron-builder --dir"
   },
   "repository": "https://github.com/HoAnTrieu/go-dispatch-proxy-GUI-remix",
   "keywords": [
     "go",
     "dispatch",
     "proxy",
-    "GUI"
+    "GUI",
+    "load-balance",
+    "network"
   ],
   "author": "HAT",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^41.0.0",
-    "electron-packager": "^17.1.2",
-    "electron-reload": "^1.5.0"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
+    "electron-updater": "^6.3.9",
     "vue": "^3.5.30"
+  },
+  "build": {
+    "appId": "com.hat.go-dispatch-proxy-gui",
+    "productName": "Go Dispatch Proxy",
+    "copyright": "Copyright © 2026 HoAnTrieu",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer.js",
+      "index.html",
+      "style.css",
+      "vue.global.prod.js",
+      "icons/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "go-dispatch-proxy.exe",
+        "to": "."
+      },
+      { "from": "LICENSE", "to": "LICENSE-GUI.txt" },
+      { "from": "LICENSE.md", "to": "LICENSE-original-GUI.txt" },
+      { "from": "go-dispatch-proxy-master/LICENSE", "to": "LICENSE-proxy.txt" },
+      { "from": "node_modules/vue/LICENSE", "to": "LICENSE-Vue.txt" }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "icons/win/app.ico",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "artifactName": "Go-Dispatch-Proxy-Setup-${version}.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "icons/win/app.ico",
+      "uninstallerIcon": "icons/win/app.ico",
+      "installerHeaderIcon": "icons/win/app.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Go Dispatch Proxy"
+    },
+    "portable": {
+      "artifactName": "GoDispatchProxy-${version}-portable.exe"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "HoAnTrieu",
+      "repo": "go-dispatch-proxy-GUI-remix"
+    }
   }
 }
